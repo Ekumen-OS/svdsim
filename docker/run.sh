@@ -36,7 +36,8 @@ function ubuntu_codename_for_distro {
 # Check for stop command
 if [[ "$1" == "stop" ]]; then
     SERVICE_NAME="${2:-svdsim_devel}"
-    CONTAINER_NAME="${USER}_${SERVICE_NAME}"
+    STOP_ROS_DISTRO="$(echo "${3:-${ROS_DISTRO_DEFAULT}}" | tr '[:upper:]' '[:lower:]')"
+    CONTAINER_NAME="${USER}_${SERVICE_NAME}_${STOP_ROS_DISTRO}"
     echo "Stopping container: ${CONTAINER_NAME}"
     docker stop ${CONTAINER_NAME} 2>/dev/null && echo "Container stopped." || echo "No running container found."
     exit 0
@@ -45,7 +46,7 @@ fi
 # function to print help options
 function print_help {
     echo "Usage: $(basename $0) [-b|--build] [-D|--daemon] [-s|--service SERVICE_NAME] [--distro DISTRO] [-h|--help] [-- COMMAND [ARGS...]]"
-    echo "       $(basename $0) stop [SERVICE_NAME]"
+    echo "       $(basename $0) stop [SERVICE_NAME] [DISTRO]"
     echo ""
     echo "Options:"
     echo "  --build                      Build the image before starting the container."
@@ -57,7 +58,8 @@ function print_help {
     echo "  --                           Pass everything after this as command and arguments to docker run."
     echo ""
     echo "Commands:"
-    echo "  stop [SERVICE_NAME]          Stop the running container (default service: svdsim_devel)."
+    echo "  stop [SERVICE_NAME] [DISTRO] Stop the running container"
+    echo "                               (default service: svdsim_devel, default distro: jazzy)."
     echo ""
     echo "Examples:"
     echo "  $(basename $0)                          # Run default container"
@@ -66,8 +68,8 @@ function print_help {
     echo "  $(basename $0) -- ros2 topic list       # Run ROS 2 command"
     echo "  $(basename $0) --build -- bash          # Build image then run bash"
     echo "  $(basename $0) --distro humble --build -- bash"
-    echo "  $(basename $0) stop                     # Stop default container"
-    echo "  $(basename $0) stop svdsim_devel        # Stop specific container"
+    echo "  $(basename $0) stop                          # Stop container of the default distro"
+    echo "  $(basename $0) stop svdsim_devel humble      # Stop the humble container"
 }
 
 set +o errexit
@@ -143,7 +145,7 @@ if [[ -z "${ROS_DOMAIN_ID}" ]]; then
   exit 1
 fi
 
-CONTAINER_NAME="${USER}_${SERVICE_NAME}"
+CONTAINER_NAME="${USER}_${SERVICE_NAME}_${ROS_DISTRO}"
 
 # Build compose file arguments
 COMPOSE_FILES="-f docker-compose.yml -f docker-compose.host.yml"
