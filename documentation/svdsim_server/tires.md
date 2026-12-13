@@ -80,6 +80,13 @@ $\alpha = 90^\circ$. The implementation evaluates the algebraically equivalent f
 denominator $Q\cos\alpha = \sqrt{(sF_{0y}\cos\alpha)^2 + (F_{0x}\sin\alpha)^2}$, which stays finite
 in that limit: $F_x \to 0$ and $F_y \to F_{0y}(90^\circ)$.
 
+The published equations also carry a $(1-s)$ factor in the numerator of $F_x$. The implementation
+omits it there, while retaining it in $F_y$. That factor makes the locked-wheel limit ($s = 1$)
+exact, but it biases the small-slip-angle limit: with the default tire parameters the published
+form is up to about 5 % below the pure longitudinal force as $\alpha \to 0$. Omitting it makes that
+limit exact and leaves an error below 0.4 % at $s = 1$, second order in $F_{0x}/C_\alpha$. This is a
+deliberate trade-off, not a correction of a typographical error in the source papers.
+
 ## Tuning guidance
 
 - Calibrate `Dn` from the friction coefficient: the peak longitudinal force of a tire is
