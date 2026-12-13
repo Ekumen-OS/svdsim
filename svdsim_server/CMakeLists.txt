@@ -110,16 +110,15 @@ target_compile_features(${PROJECT_NAME} PUBLIC c_std_99 cxx_std_17)
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
+  ${svdsim_proto_INCLUDE_DIRS}
 )
 
-ament_target_dependencies(${PROJECT_NAME}
-  svdsim_proto
-  rclcpp
-  rclcpp_components
-  std_msgs
-)
-
+# ament_target_dependencies was removed in ROS 2 Lyrical.
 target_link_libraries(${PROJECT_NAME}
+  ${svdsim_proto_LIBRARIES}
+  rclcpp::rclcpp
+  rclcpp_components::component
+  std_msgs::std_msgs
   Sophus::Sophus
   ${BOX2D_LIBRARIES}
   ${OpenCV_LIBS}
@@ -138,10 +137,7 @@ add_executable(${PROJECT_NAME}_node
 
 target_link_libraries(${PROJECT_NAME}_node
   ${PROJECT_NAME}
-)
-
-ament_target_dependencies(${PROJECT_NAME}_node
-  rclcpp
+  rclcpp::rclcpp
 )
 
 # Install targets
