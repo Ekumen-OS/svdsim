@@ -63,12 +63,12 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 FROM svdsim_service_image_base AS svdsim_service_image_devel
 
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt update && sudo apt install curl -y \
-   && export ROS_APT_SOURCE_VERSION=$(curl -s https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest | grep -F "tag_name" | awk -F\" '{print $4}') \
-   && curl -L -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo ${UBUNTU_CODENAME:-${VERSION_CODENAME}})_all.deb" \
-   && sudo dpkg -i /tmp/ros2-apt-source.deb
+# The ROS apt source package version is pinned so that image builds do not depend on the GitHub
+# API, whose unauthenticated rate limit is easily exhausted by CI runners.
+ARG ROS_APT_SOURCE_VERSION=1.3.0
+
+RUN curl -fsSL -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo ${UBUNTU_CODENAME:-${VERSION_CODENAME}})_all.deb" \
+ && dpkg -i /tmp/ros2-apt-source.deb
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
