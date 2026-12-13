@@ -21,6 +21,7 @@
 // Project headers
 #include "svdsim_server/models/mnc_tire_model.hpp"
 #include "svdsim_server/models/single_track_drift_model.hpp"
+#include "svdsim_server/models/single_track_kinematic_model.hpp"
 
 namespace svdsim_server {
 namespace {
@@ -282,6 +283,85 @@ TEST_F(SingleTrackDriftModelTest, IntegratesForwardMotion) {
 
   EXPECT_GT(model_->velocity().x(), 1.5);
   EXPECT_GT(model_->virtual_encoder_velocity(), 1.5);
+}
+
+// In the low-slip regime the drift model must follow the kinematic model through the same
+// maneuvers, in both directions of travel. This is the sanity check that reverse motion is
+// symmetric: the drift model used to be limited to the kinematic/dynamic transition speed.
+TEST_F(SingleTrackDriftModelTest, MatchesKinematicModelAtLowSlip) {
+  struct Maneuver {
+    const char* name;
+    double acceleration;   // [m/s^2]
+    double steering_rate;  // [rad/s], applied during the ramp and then released
+  };
+
+  constexpr double kRateDt = 0.001;          // 1 kHz, the default physics rate
+  constexpr double kDuration = 1.0;          // [s]
+  constexpr double kSteeringRampTime = 0.4;  // [s] to reach 0.2 rad
+  constexpr double kSteeringRate = 0.5;      // [rad/s]
+  constexpr double kAcceleration = 2.0;      // [m/s^2], well below the tire limit
+  constexpr double kRelativeTolerance = 0.15;
+
+  const Maneuver maneuvers[] = {
+      {"straight forward", kAcceleration, 0.0},
+      {"straight reverse", -kAcceleration, 0.0},
+      {"left turn", kAcceleration, kSteeringRate},
+      {"right turn", kAcceleration, -kSteeringRate},
+      {"reverse left turn", -kAcceleration, kSteeringRate},
+      {"reverse right turn", -kAcceleration, -kSteeringRate},
+  };
+
+  SingleTrackKinematicParams kinematic_params{};
+  kinematic_params.wheelbase = kWheelbase;
+  kinematic_params.rear_track_width = kRearTrackWidth;
+  kinematic_params.effective_wheel_radius = kEffectiveWheelRadius;
+  kinematic_params.mass = kTotalMass;
+  SingleTrackKinematicModel kinematic(kinematic_params);
+
+  for (const auto& maneuver : maneuvers) {
+    SCOPED_TRACE(maneuver.name);
+
+    kinematic.reset(Sophus::SE2d());
+    model_->reset(Sophus::SE2d());
+
+    const int steps = static_cast<int>(kDuration / kRateDt);
+    const int ramp_steps = static_cast<int>(kSteeringRampTime / kRateDt);
+    for (int i = 0; i < steps; ++i) {
+      ControlInput input = ControlInput::Zero();
+      input(0) = (i < ramp_steps) ? maneuver.steering_rate : 0.0;
+      input(1) = maneuver.acceleration;
+      model_->integrate(input, kRateDt);
+      kinematic.integrate(input, kRateDt);
+    }
+
+    // Both models are driven with the same steering input, so the angles must match exactly
+    EXPECT_NEAR(model_->steering(), kinematic.steering(), 1e-12);
+
+    const auto drift_pose = model_->pose();
+    const auto kinematic_pose = kinematic.pose();
+    const auto drift_position = drift_pose.translation();
+    const auto kinematic_position = kinematic_pose.translation();
+    const double drift_yaw = drift_pose.so2().log();
+    const double kinematic_yaw = kinematic_pose.so2().log();
+
+    // The same acceleration command produces a slightly lower vehicle acceleration in the
+    // drift model because part of the axle torque spins up the wheel inertias, so the end
+    // poses are compared relative to the kinematic reference.
+    EXPECT_NEAR((drift_position - kinematic_position).norm(), 0.0, kRelativeTolerance * kinematic_position.norm())
+        << "end position drift=(" << drift_position.x() << ", " << drift_position.y() << ") kinematic=("
+        << kinematic_position.x() << ", " << kinematic_position.y() << ")";
+    EXPECT_NEAR(drift_yaw, kinematic_yaw, kRelativeTolerance * std::abs(kinematic_yaw) + 1e-12)
+        << "end yaw drift=" << drift_yaw << " kinematic=" << kinematic_yaw;
+
+    // The path shape must agree much more closely than the pose: in low slip both models
+    // trace the same curve, only at slightly different speed.
+    if (maneuver.steering_rate != 0.0) {
+      const auto drift_curvature = drift_yaw / drift_position.norm();
+      const auto kinematic_curvature = kinematic_yaw / kinematic_position.norm();
+      EXPECT_NEAR(drift_curvature, kinematic_curvature, 0.03 * std::abs(kinematic_curvature))
+          << "curvature drift=" << drift_curvature << " kinematic=" << kinematic_curvature;
+    }
+  }
 }
 
 }  // namespace
