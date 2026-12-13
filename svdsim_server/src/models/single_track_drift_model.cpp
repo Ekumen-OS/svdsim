@@ -141,7 +141,8 @@ SingleTrackDriftModel::dynamic_function(const State& s, const ControlInput& u, c
 
   if (forward_speed <= vmin_) {
     return dynamic_function_ks(s, u, dt);
-  } else {  // if (forward_speed >= vmax_) {
+  }
+  if (forward_speed >= vmax_) {
     return dynamic_function_std(s, u, dt);
   }
 

@@ -68,6 +68,15 @@ target_link_libraries(test_${PROJECT_NAME}_single_track_kinematic_model
   ${PROJECT_NAME}
 )
 
+# Single track drift model tests
+ament_add_gtest(test_${PROJECT_NAME}_single_track_drift_model
+  test/test_single_track_drift_model.cpp
+)
+
+target_link_libraries(test_${PROJECT_NAME}_single_track_drift_model
+  ${PROJECT_NAME}
+)
+
 # Box2D linking tests
 ament_add_gtest(test_${PROJECT_NAME}_box2d_linking
   test/test_box2d_linking.cpp

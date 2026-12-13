@@ -141,10 +141,11 @@ See [sparring vehicle parameters](sparring.md) for the model applied to sparring
 
 Twelve-state model with yaw rate, vehicle slip angle, front and rear wheel speeds and longitudinal
 acceleration as additional states, and tire forces from [the tire model](tires.md). At or below
-0.15 m/s the model uses its kinematic formulation and above it the dynamic formulation.
+0.15 m/s the model uses its kinematic formulation, at or above 0.30 m/s its dynamic formulation,
+and between both speeds the two formulations are blended with a raised-cosine weight.
 
 The drift model requires the tire parameters to be calibrated; with default coefficients it can
-oscillate near the 0.15 m/s cut-over.
+oscillate in the low-speed transition region.
 
 ## Tuning guidance
 
