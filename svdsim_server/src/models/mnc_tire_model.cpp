@@ -111,15 +111,10 @@ MNCTireModel::TireForces MNCTireModel::compute_forces_combined(double s, double 
   // removable singularity.
   const auto base_denom = std::sqrt(pw2(s * F0y * cos_alpha) + pw2(F0x * sin_alpha));
 
-  // MNC longitudinal force.
-  //
-  // The published MNC equations include a (1 - s) factor in the F0x term below.
-  // That factor makes the locked-wheel limit (s = 1) exact, but it biases the
-  // small-slip-angle limit: as alpha -> 0 the published form returns F0x times a
-  // ratio that can be several percent below one for intermediate s. It is omitted
-  // here so that the alpha -> 0 boundary condition is exact; the resulting error
-  // at s = 1 is second order in F0x / Ca. The (1 - s) factor is kept in Fy, where
-  // the s -> 0 limit is unaffected.
+  // MNC longitudinal force. The published form scales the F0x term by (1 - s),
+  // which makes s = 1 exact but biases the alpha -> 0 limit. Omitting it here
+  // makes alpha -> 0 exact and leaves a second-order (F0x / Ca)^2 error at s = 1.
+  // Fy keeps the factor, where the s -> 0 limit is unaffected.
   const auto Fx = F0x * F0y * std::sqrt(pw2(s * Ca) + pw2(cos_alpha * F0x)) * cos_alpha / (base_denom * Ca);
 
   // MNC lateral force
