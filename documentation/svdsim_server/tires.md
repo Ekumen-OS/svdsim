@@ -75,6 +75,11 @@ $$
 
 ![Combined slip interaction](../figures/mnc_combined_slip.png)
 
+The $\tan\alpha$ and $\cos\alpha$ factors in the formula have a removable singularity at
+$\alpha = 90^\circ$. The implementation evaluates the algebraically equivalent form with the common
+denominator $Q\cos\alpha = \sqrt{(sF_{0y}\cos\alpha)^2 + (F_{0x}\sin\alpha)^2}$, which stays finite
+in that limit: $F_x \to 0$ and $F_y \to F_{0y}(90^\circ)$.
+
 ## Tuning guidance
 
 - Calibrate `Dn` from the friction coefficient: the peak longitudinal force of a tire is
