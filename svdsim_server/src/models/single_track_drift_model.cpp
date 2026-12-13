@@ -141,7 +141,8 @@ SingleTrackDriftModel::dynamic_function(const State& s, const ControlInput& u, c
 
   if (forward_speed <= vmin_) {
     return dynamic_function_ks(s, u, dt);
-  } else {  // if (forward_speed >= vmax_) {
+  }
+  if (forward_speed >= vmax_) {
     return dynamic_function_std(s, u, dt);
   }
 
@@ -267,9 +268,9 @@ SingleTrackDriftModel::dynamic_function_std(const State& s, const ControlInput& 
   const Eigen::Vector2d velocity_front_wheel = body_to_wheel_rotation * velocity_front_body;
 
   const auto front_tire_forces = tire_model_->compute_forces(  //
-      std::max(velocity_front_wheel.x(), 0.0),                 //
+      velocity_front_wheel.x(),                                //
       velocity_front_wheel.y(),                                //
-      std::max(s(STATE_FRONT_WHEEL_W), 0.0),                   //
+      s(STATE_FRONT_WHEEL_W),                                  //
       F_zf);                                                   //
 
   // Rear tire: velocity at rear wheel in body frame (no rotation needed - rear wheel aligned with body)
@@ -277,9 +278,9 @@ SingleTrackDriftModel::dynamic_function_std(const State& s, const ControlInput& 
   const auto vy_rear = s(STATE_VELOCITY) * std::sin(s(STATE_SLIP_ANGLE)) - lr * s(STATE_YAW_RATE);
 
   const auto rear_tire_forces = tire_model_->compute_forces(  //
-      std::max(vx_rear, 0.0),                                 //
+      vx_rear,                                                //
       vy_rear,                                                //
-      std::max(s(STATE_REAR_WHEEL_W), 0.0),                   //
+      s(STATE_REAR_WHEEL_W),                                  //
       F_zr);                                                  //
 
   // Extract forces in tire frame
@@ -288,9 +289,12 @@ SingleTrackDriftModel::dynamic_function_std(const State& s, const ControlInput& 
   const auto F_xr = rear_tire_forces.F_x;
   const auto F_yr = rear_tire_forces.F_y;
 
-  // convert acceleration u to brake and engine torque
-  const auto T_B = (u(INPUT_ACCEL) < 0.0) ? m * params_.effective_wheel_radius * u(INPUT_ACCEL) : 0.0;
-  const auto T_E = (u(INPUT_ACCEL) > 0.0) ? m * params_.effective_wheel_radius * u(INPUT_ACCEL) : 0.0;
+  // The acceleration command is converted to a signed axle torque. It acts as a drive torque
+  // when it points along the direction of motion (or the vehicle is at rest), and as a brake
+  // torque when it opposes it.
+  const auto axle_torque = m * params_.effective_wheel_radius * u(INPUT_ACCEL);
+  const auto is_braking = u(INPUT_ACCEL) * s(STATE_VELOCITY) < 0.0;
+  const auto travel_direction = std::copysign(1.0, s(STATE_VELOCITY));
 
   const auto d_v =                                                               //
       (1.0 / m) * (-F_yf * std::sin(s(STATE_STEERING) - s(STATE_SLIP_ANGLE))     //
@@ -310,32 +314,31 @@ SingleTrackDriftModel::dynamic_function_std(const State& s, const ControlInput& 
                                            - F_xr * std::sin(s(STATE_SLIP_ANGLE))                        //
                                            + F_xf * std::sin(s(STATE_STEERING) - s(STATE_SLIP_ANGLE)));  //
 
-  // Wheel dynamics.
-  // wheels cannot spin backwards, so we lower-bound the angular speed at zero.
-  auto d_omega_f = 0.0;
-  if (s(STATE_FRONT_WHEEL_W) > 0.0) {
-    d_omega_f = (-params_.effective_wheel_radius * F_xf  //
-                 + params_.brake_torque_split * T_B      //
-                 + params_.engine_torque_split * T_E     //
-                 ) *                                     //
-                (1.0 / params_.wheel_inertia);           //
-  } else {
-    // make the speed go to zero
-    d_omega_f = -s(STATE_FRONT_WHEEL_W) / dt;
-  }
+  // Torque applied to one of the virtual wheels
+  const auto wheel_torque = [&](double wheel_speed, double torque_split) -> double {
+    if (!is_braking) {
+      return torque_split * axle_torque;
+    }
+    // A brake torque always opposes the rotation of the wheel. When the wheel is at rest the
+    // vehicle motion is used instead, so that the brake keeps the wheel locked.
+    const auto reference_speed = (wheel_speed != 0.0) ? wheel_speed : s(STATE_VELOCITY);
+    return -std::copysign(torque_split * std::abs(axle_torque), reference_speed);
+  };
 
-  auto d_omega_r = 0.0;
-  if (s(STATE_REAR_WHEEL_W) > 0.0) {
-    d_omega_r = (-params_.effective_wheel_radius * F_xr       //
-                 + (1.0 - params_.brake_torque_split) * T_B   //
-                 + (1.0 - params_.engine_torque_split) * T_E  //
-                 ) *                                          //
-                (1.0 / params_.wheel_inertia);                //
+  // Wheel dynamics. Braking may lock a wheel, but it can never spin it against the direction
+  // of travel; a drive torque is free to spin the wheel in either direction.
+  const auto wheel_angular_acceleration = [&](double wheel_speed, double F_x, double torque_split) -> double {
+    const auto d_omega = (-params_.effective_wheel_radius * F_x + wheel_torque(wheel_speed, torque_split)) *
+                         (1.0 / params_.wheel_inertia);
+    if (is_braking && (wheel_speed + d_omega * dt) * travel_direction < 0.0) {
+      return -wheel_speed / dt;  // lock the wheel instead of spinning it backwards
+    }
+    return d_omega;
+  };
 
-  } else {
-    // make the speed go to zero
-    d_omega_r = -s(STATE_REAR_WHEEL_W) / dt;
-  }
+  const auto front_torque_split = is_braking ? params_.brake_torque_split : params_.engine_torque_split;
+  const auto d_omega_f = wheel_angular_acceleration(s(STATE_FRONT_WHEEL_W), F_xf, front_torque_split);
+  const auto d_omega_r = wheel_angular_acceleration(s(STATE_REAR_WHEEL_W), F_xr, 1.0 - front_torque_split);
 
   const auto [d_phi_left, d_phi_right] =
       computeRearWheelAngularVelocities(s(STATE_REAR_WHEEL_W) * params_.effective_wheel_radius, s(STATE_YAW_RATE));

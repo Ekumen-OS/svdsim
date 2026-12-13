@@ -141,10 +141,17 @@ See [sparring vehicle parameters](sparring.md) for the model applied to sparring
 
 Twelve-state model with yaw rate, vehicle slip angle, front and rear wheel speeds and longitudinal
 acceleration as additional states, and tire forces from [the tire model](tires.md). At or below
-0.15 m/s the model uses its kinematic formulation and above it the dynamic formulation.
+0.15 m/s the model uses its kinematic formulation, at or above 0.30 m/s its dynamic formulation,
+and between both speeds the two formulations are blended with a raised-cosine weight.
 
 The drift model requires the tire parameters to be calibrated; with default coefficients it can
-oscillate near the 0.15 m/s cut-over.
+oscillate in the low-speed transition region.
+
+The model handles reverse motion. The speed thresholds above use the speed magnitude, and the
+acceleration command is applied as a drive torque when it points along the direction of travel (or
+the vehicle is at rest) and as a braking torque when it opposes it. A braking torque can lock a
+wheel but never spins it against the direction of travel, so the drift model honours
+`vehicle_dynamics.velocity_min` and reports reverse motion through the virtual rear-wheel encoder.
 
 ## Tuning guidance
 

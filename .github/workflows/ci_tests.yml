@@ -17,7 +17,16 @@ env:
   ROS_DOMAIN_ID: 88
 jobs:
   unit-tests:
+    name: Unit tests (${{ matrix.ros_distro }})
     runs-on: ubuntu-latest
+    strategy:
+      # Report the result for every distribution, even if one of them fails.
+      fail-fast: false
+      matrix:
+        ros_distro:
+          - humble
+          - jazzy
+          - lyrical
 
     steps:
     - name: Checkout repository
@@ -25,11 +34,11 @@ jobs:
 
     - name: Pre-build docker image
       run: |
-        ./docker/run.sh --build -- echo "We have a working image!"
+        ./docker/run.sh --distro ${{ matrix.ros_distro }} --build -- echo "We have a working image!"
 
     - name: Build code and run tests
       run: |
-        ./docker/run.sh --build -- bash -c '                  \
+        ./docker/run.sh --distro ${{ matrix.ros_distro }} --build -- bash -c ' \
         rm -rf build/* install/* log/*                      && \
         colcon build --symlink-install                      && \
         . install/setup.bash                                && \

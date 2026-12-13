@@ -1,4 +1,8 @@
-FROM ubuntu:noble AS package_xml_files_cacher
+# syntax=docker/dockerfile:1
+
+ARG UBUNTU_CODENAME=noble
+
+FROM ubuntu:${UBUNTU_CODENAME} AS package_xml_files_cacher
 
 WORKDIR /ws/src
 
@@ -9,18 +13,21 @@ RUN mkdir -p /tmp/ws/src \
  && find ./ -name "COLCON_IGNORE" | xargs cp --parents -t /tmp/ws/src \
  || true
 
-FROM ubuntu:noble AS svdsim_service_image_base
+FROM ubuntu:${UBUNTU_CODENAME} AS svdsim_service_image_base
 
 ARG USER=developer
 ARG GROUP=developer
 
-ENV ROS_DISTRO=jazzy
+ARG ROS_DISTRO=jazzy
+ENV ROS_DISTRO=${ROS_DISTRO}
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 WORKDIR /root
 
-RUN apt update \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt update \
  && apt install --no-install-recommends -y \
     adduser \
     bash-completion \
@@ -44,31 +51,33 @@ RUN apt update \
     tmux \
     vim \
     wget \
-    xterm \
- && rm -rf /var/lib/apt/lists/*
+    xterm
 
-RUN apt update \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt update \
  && apt install -y \
     tzdata \
  && ln -fs /usr/share/zoneinfo/America/Argentina/Buenos_Aires /etc/localtime \
- && dpkg-reconfigure --frontend noninteractive tzdata \
- && rm -rf /var/lib/apt/lists/*
+ && dpkg-reconfigure --frontend noninteractive tzdata
 
 FROM svdsim_service_image_base AS svdsim_service_image_devel
 
-RUN apt update && sudo apt install curl -y \
-   && export ROS_APT_SOURCE_VERSION=$(curl -s https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest | grep -F "tag_name" | awk -F\" '{print $4}') \
-   && curl -L -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo ${UBUNTU_CODENAME:-${VERSION_CODENAME}})_all.deb" \
-   && sudo dpkg -i /tmp/ros2-apt-source.deb \
-   && rm -rf /var/lib/apt/lists/*
+# The ROS apt source package version is pinned so that image builds do not depend on the GitHub
+# API, whose unauthenticated rate limit is easily exhausted by CI runners.
+ARG ROS_APT_SOURCE_VERSION=1.3.0
 
-RUN apt update \
+RUN curl -fsSL -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo ${UBUNTU_CODENAME:-${VERSION_CODENAME}})_all.deb" \
+ && dpkg -i /tmp/ros2-apt-source.deb
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt update \
  && apt install --no-install-recommends -y \
     ros-$ROS_DISTRO-ros-base \
-    ros-dev-tools \
- && rm -rf /var/lib/apt/lists/*
+    ros-dev-tools
 
-RUN userdel ubuntu \
+RUN (userdel ubuntu || true) \
  && addgroup --gid 1000 $GROUP \
  && adduser --uid 1000 --ingroup $GROUP --home /home/$USER --shell /bin/bash --disabled-password --gecos "" $USER \
  && adduser $USER sudo \
@@ -100,11 +109,12 @@ COPY --chown=$USER:$GROUP docker/files/colcon_defaults.yaml /home/$USER/.colcon/
 
 COPY --from=package_xml_files_cacher --chown=$USER:$GROUP /tmp/ws/ $USER_WS/
 RUN sudo rosdep init && rosdep update
-RUN /bin/bash -c '\
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    /bin/bash -c '\
     sudo apt update \
   && . /opt/ros/$ROS_DISTRO/setup.bash \
-  && rosdep install -i -y --from-path src \
-  && sudo rm -rf /var/lib/apt/lists/*'
+  && rosdep install -i -y --from-path src'
 
 #
 # Fixuid setup
@@ -126,7 +136,9 @@ RUN echo "source /opt/ros/$ROS_DISTRO/setup.bash" >> /home/$USER/.bashrc
 
 RUN mkdir -p $USER_WS/persistence && chmod 777 $USER_WS/persistence
 
-RUN sudo updatedb && sudo apt update
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    sudo updatedb && sudo apt update
 
 ENV WITHIN_DEV=1
 

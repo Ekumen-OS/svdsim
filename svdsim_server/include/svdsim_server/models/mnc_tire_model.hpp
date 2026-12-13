@@ -114,6 +114,11 @@ class MNCTireModel : public TireModelInterface {
    * Reference: Brach, R. M., and Brach, R. M. (2000). "Modeling Combined Braking and
    * Steering Tire Forces." SAE Technical Paper 2000-01-0357.
    *
+   * The published formulation includes a (1 - s) factor in the numerator of both force
+   * components. This implementation keeps it only in F_y, so that the alpha -> 0 limit
+   * reproduces the pure longitudinal force exactly; the resulting deviation at s = 1
+   * is second order in F0x / Ca.
+   *
    * @param s Longitudinal slip ratio
    * @param alpha Slip angle [rad]
    * @param Fz Vertical tire load [N]

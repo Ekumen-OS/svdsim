@@ -101,28 +101,24 @@ MNCTireModel::TireForces MNCTireModel::compute_forces_combined(double s, double 
                                                                // from per degree to per radian for
                                                                // consistency with the original MNC formulation
 
-  // Guard against singularities in trigonometric functions
+  // Evaluate the trigonometric factors once.
   const auto cos_alpha = std::cos(alpha);
   const auto sin_alpha = std::sin(alpha);
-  // When |alpha| approaches 90 deg, tan(alpha) approaches infinity, use large value with appropriate sign
-  const auto tan_alpha = negligible(cos_alpha) ? std::copysign(1e6, sin_alpha) : std::tan(alpha);
 
-  // Common base denominator term (used in both Fx and Fy denominators)
-  const auto base_denom = std::sqrt(pw2(s * F0y) + pw2(F0x * tan_alpha));
+  // Common base denominator term (used in both Fx and Fy denominators).
+  // This is the tan(alpha) formulation multiplied by cos(alpha), which keeps
+  // the expression finite at alpha = 90 deg, where the tan form has a
+  // removable singularity.
+  const auto base_denom = std::sqrt(pw2(s * F0y * cos_alpha) + pw2(F0x * sin_alpha));
 
-  // MNC longitudinal force. Notice I removed a (1 - s) factor from the second term
-  // in the square root, because otherwise the limit \alpha -> 0 would not yield the
-  // pure slip longitudinal force, which is a requirement of the model.
-  const auto Fx_combined_num = F0x * F0y * std::sqrt(pw2(s * Ca) + pw2(cos_alpha * F0x));
-  const auto Fx_combined_den = base_denom * Ca;
+  // MNC longitudinal force. The published form scales the F0x term by (1 - s),
+  // which makes s = 1 exact but biases the alpha -> 0 limit. Omitting it here
+  // makes alpha -> 0 exact and leaves a second-order (F0x / Ca)^2 error at s = 1.
+  // Fy keeps the factor, where the s -> 0 limit is unaffected.
+  const auto Fx = F0x * F0y * std::sqrt(pw2(s * Ca) + pw2(cos_alpha * F0x)) * cos_alpha / (base_denom * Ca);
 
   // MNC lateral force
-  const auto Fy_combined_num = F0x * F0y * std::sqrt(pw2((1 - s) * cos_alpha * F0y) + pw2(sin_alpha * Cs));
-  const auto Fy_combined_den = base_denom * Cs * cos_alpha;
-
-  // Handle singularities: return zero forces when denominators are negligible
-  const auto Fx = negligible(Fx_combined_den) ? 0.0 : Fx_combined_num / Fx_combined_den;
-  const auto Fy = negligible(Fy_combined_den) ? 0.0 : Fy_combined_num / Fy_combined_den;
+  const auto Fy = F0x * F0y * std::sqrt(pw2((1 - s) * cos_alpha * F0y) + pw2(sin_alpha * Cs)) / (base_denom * Cs);
 
   return {Fx, Fy};
 }

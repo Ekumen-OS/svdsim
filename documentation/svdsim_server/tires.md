@@ -59,6 +59,10 @@ $F_y \leftarrow -\operatorname{sgn}(v_y)\,F_y$. When the normalisation denominat
 $\max(|v_x|, |v_w|)$ is below $10^{-6}$ the model returns $F_x = 0$ and
 $F_y = -\operatorname{sgn}(v_y)\,F_z D_{n,lat}$, i.e. the static-friction limit.
 
+Because the slip quantities are computed from magnitudes, the model is symmetric in the direction
+of travel: negative contact-patch velocities and wheel rates (reverse motion) produce the same
+force magnitudes, with the direction restored by the final sign terms.
+
 ## Modified Nicolas-Comstock combined slip
 
 When combined slip is enabled, the MNC model couples both force directions through a shared
@@ -74,6 +78,18 @@ F_y &= \frac{F_{0x} F_{0y} \sqrt{\big((1-s) F_{0y}\cos\alpha\big)^2 + (C_s \sin\
 $$
 
 ![Combined slip interaction](../figures/mnc_combined_slip.png)
+
+The $\tan\alpha$ and $\cos\alpha$ factors in the formula have a removable singularity at
+$\alpha = 90^\circ$. The implementation evaluates the algebraically equivalent form with the common
+denominator $Q\cos\alpha = \sqrt{(sF_{0y}\cos\alpha)^2 + (F_{0x}\sin\alpha)^2}$, which stays finite
+in that limit: $F_x \to 0$ and $F_y \to F_{0y}(90^\circ)$.
+
+The published equations also carry a $(1-s)$ factor in the numerator of $F_x$. The implementation
+omits it there, while retaining it in $F_y$. That factor makes the locked-wheel limit ($s = 1$)
+exact, but it biases the small-slip-angle limit: with the default tire parameters the published
+form is up to about 5 % below the pure longitudinal force as $\alpha \to 0$. Omitting it makes that
+limit exact and leaves an error below 0.4 % at $s = 1$, second order in $F_{0x}/C_\alpha$. This is a
+deliberate trade-off, not a correction of a typographical error in the source papers.
 
 ## Tuning guidance
 

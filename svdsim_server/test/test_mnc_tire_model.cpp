@@ -288,4 +288,38 @@ TEST_F(TireModelTest, ForceSigns) {
   }
 }
 
+// Test that the combined-slip forces stay finite at exactly 90 degrees of slip angle.
+TEST_F(TireModelTest, CombinedForcesAreFiniteAtNinetyDegreeSlipAngle) {
+  // vx = 0 makes the slip angle exactly 90 degrees. A spinning wheel gives a
+  // non-zero slip ratio so the combined-slip branch is evaluated.
+  const double vx = 0.0;
+  const double vy = 0.5;
+  const double w = 10.0;
+
+  const auto forces = tire_model_combined_->compute_forces(vx, vy, w, vertical_load_);
+
+  const double expected_fy = evaluate_pacejka(lateral_params_, 90.0, vertical_load_);
+
+  EXPECT_TRUE(std::isfinite(forces.F_x));
+  EXPECT_TRUE(std::isfinite(forces.F_y));
+  EXPECT_NEAR(forces.F_x, 0.0, 1e-9);
+  EXPECT_NEAR(forces.F_y, -expected_fy, 1e-9);
+}
+
+// Test that the combined-slip forces remain bounded while the slip angle approaches 90 degrees.
+TEST_F(TireModelTest, CombinedForcesStayBoundedNearNinetyDegreeSlipAngle) {
+  const double vy = 0.5;
+  const double w = 10.0;
+  const double expected_fy = evaluate_pacejka(lateral_params_, 90.0, vertical_load_);
+
+  for (const double vx : {1e-3, 1e-6, 1e-9, 1e-12, 0.0}) {
+    const auto forces = tire_model_combined_->compute_forces(vx, vy, w, vertical_load_);
+
+    EXPECT_TRUE(std::isfinite(forces.F_x)) << "vx = " << vx;
+    EXPECT_TRUE(std::isfinite(forces.F_y)) << "vx = " << vx;
+    EXPECT_NEAR(forces.F_y, -expected_fy, 5e-4) << "vx = " << vx;
+    EXPECT_LT(std::abs(forces.F_x), 1e-2) << "vx = " << vx;
+  }
+}
+
 }  // namespace svdsim_server
