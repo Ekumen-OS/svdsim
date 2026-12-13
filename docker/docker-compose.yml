@@ -1,9 +1,13 @@
 services:
   svdsim_devel_base:
+    image: svdsim_devel:${ROS_DISTRO:-jazzy}
     build:
       context: ..
       dockerfile: docker/Dockerfile
       target: svdsim_service_image_devel
+      args:
+        ROS_DISTRO: ${ROS_DISTRO:-jazzy}
+        UBUNTU_CODENAME: ${UBUNTU_CODENAME:-noble}
     environment:
       - DISPLAY
       - QT_X11_NO_MITSHM=1

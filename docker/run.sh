@@ -20,6 +20,19 @@ cd $(dirname "$(readlink -f "$0")")
 
 [[ ! -z "${WITHIN_DEV}" ]] && echo "Already in the development environment!" && exit 1
 
+ROS_DISTRO_DEFAULT="jazzy"
+ROS_DISTRO_SUPPORTED="humble jazzy lyrical"
+
+# Map a ROS distribution to the Ubuntu release its packages are built for.
+function ubuntu_codename_for_distro {
+    case "$1" in
+    humble) echo "jammy" ;;
+    jazzy) echo "noble" ;;
+    lyrical) echo "resolute" ;;
+    *) return 1 ;;
+    esac
+}
+
 # Check for stop command
 if [[ "$1" == "stop" ]]; then
     SERVICE_NAME="${2:-svdsim_devel}"
@@ -31,14 +44,15 @@ fi
 
 # function to print help options
 function print_help {
-    echo "Usage: $(basename $0) [-b|--build] [-D|--daemon] [-s|--service SERVICE_NAME] [-d|--disable-localhost-only] [-h|--help] [-- COMMAND [ARGS...]]"
+    echo "Usage: $(basename $0) [-b|--build] [-D|--daemon] [-s|--service SERVICE_NAME] [--distro DISTRO] [-h|--help] [-- COMMAND [ARGS...]]"
     echo "       $(basename $0) stop [SERVICE_NAME]"
     echo ""
     echo "Options:"
     echo "  --build                      Build the image before starting the container."
     echo "  --daemon                     Run container in detached mode (background)."
     echo "  --service                    Set the service name (default: svdsim_devel)."
-    echo "  --disable-localhost-only     Set ROS_AUTOMATIC_DISCOVERY_RANGE to \"SUBNET\"."
+    echo "  --distro                     Set the ROS distribution to build and run (default: ${ROS_DISTRO_DEFAULT})."
+    echo "                               Supported distributions: ${ROS_DISTRO_SUPPORTED}."
     echo "  --help                       Display this help message."
     echo "  --                           Pass everything after this as command and arguments to docker run."
     echo ""
@@ -51,12 +65,13 @@ function print_help {
     echo "  $(basename $0) -- bash                  # Run bash in container"
     echo "  $(basename $0) -- ros2 topic list       # Run ROS 2 command"
     echo "  $(basename $0) --build -- bash          # Build image then run bash"
+    echo "  $(basename $0) --distro humble --build -- bash"
     echo "  $(basename $0) stop                     # Stop default container"
     echo "  $(basename $0) stop svdsim_devel        # Stop specific container"
 }
 
 set +o errexit
-VALID_ARGS=$(OPTERR=1 getopt -o bhDds: --long build,help,daemon,disable-localhost-only,service: -- "$@")
+VALID_ARGS=$(OPTERR=1 getopt -o bhDs: --long build,help,daemon,service:,distro: -- "$@")
 RET_CODE=$?
 set -o errexit
 
@@ -72,7 +87,7 @@ fi
 BUILD=false
 DAEMON=false
 SERVICE_NAME="svdsim_devel"
-ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST"
+ROS_DISTRO="${ROS_DISTRO_DEFAULT}"
 DOCKER_COMMAND=()
 
 eval set -- "$VALID_ARGS"
@@ -90,9 +105,9 @@ while [[ "$1" != "" ]]; do
         SERVICE_NAME="$2"
         shift 2
         ;;
-    -d | --disable-localhost-only)
-        ROS_AUTOMATIC_DISCOVERY_RANGE="SUBNET"
-        shift
+    --distro)
+        ROS_DISTRO="$2"
+        shift 2
         ;;
     -h | --help)
         print_help
@@ -112,6 +127,14 @@ while [[ "$1" != "" ]]; do
     esac
 done
 
+# Resolve the requested distribution to the Ubuntu release its packages are built for
+ROS_DISTRO="$(echo "${ROS_DISTRO}" | tr '[:upper:]' '[:lower:]')"
+if ! UBUNTU_CODENAME="$(ubuntu_codename_for_distro "${ROS_DISTRO}")"; then
+    >&2 echo "Unsupported ROS distribution: ${ROS_DISTRO}"
+    >&2 echo "Supported distributions: ${ROS_DISTRO_SUPPORTED}"
+    exit 1
+fi
+
 # if the ROS_DOMAIN_ID variable is not set, abort
 if [[ -z "${ROS_DOMAIN_ID}" ]]; then
   echo
@@ -126,9 +149,9 @@ CONTAINER_NAME="${USER}_${SERVICE_NAME}"
 COMPOSE_FILES="-f docker-compose.yml -f docker-compose.host.yml"
 
 if [[ "$BUILD" = true ]]; then
- USERID=$(id -u) GROUPID=$(id -g) \
+ USERID=$(id -u) GROUPID=$(id -g) ROS_DISTRO=${ROS_DISTRO} UBUNTU_CODENAME=${UBUNTU_CODENAME} \
     docker compose ${COMPOSE_FILES} build ${SERVICE_NAME} \
- && echo "Built ${SERVICE_NAME} image." || \
+ && echo "Built ${SERVICE_NAME} image for ROS ${ROS_DISTRO}." || \
     { echo "Failed to build ${SERVICE_NAME} image."; exit 1; }
 fi
 
@@ -139,7 +162,8 @@ else
     DETACH_FLAG=""
 fi
 
-USERID=$(id -u) GROUPID=$(id -g) ROS_AUTOMATIC_DISCOVERY_RANGE=${ROS_AUTOMATIC_DISCOVERY_RANGE} \
+USERID=$(id -u) GROUPID=$(id -g) ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+    ROS_DISTRO=${ROS_DISTRO} UBUNTU_CODENAME=${UBUNTU_CODENAME} \
     docker compose ${COMPOSE_FILES} run \
     --service-ports \
     --name ${CONTAINER_NAME} \

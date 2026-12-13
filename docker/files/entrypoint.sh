@@ -20,18 +20,27 @@ if [ $# -eq 0 ]; then
     exit 1
 fi
 
-mkdir -p $USER_WS/persistence/$(id -u)/cache
-mkdir -p $USER_WS/persistence/$(id -u)/ccache
-mkdir -p $USER_WS/persistence/$(id -u)/install
-mkdir -p $USER_WS/persistence/$(id -u)/build
+if [ -z "$ROS_DISTRO" ]; then
+    echo "ROS_DISTRO is not set"
+    exit 1
+fi
+
+# Keep build trees and caches separate per ROS distribution, so that switching
+# distributions never reuses artifacts compiled against another one.
+PERSISTENCE_DIR=$USER_WS/persistence/$(id -u)/$ROS_DISTRO
+
+mkdir -p $PERSISTENCE_DIR/cache
+mkdir -p $PERSISTENCE_DIR/ccache
+mkdir -p $PERSISTENCE_DIR/install
+mkdir -p $PERSISTENCE_DIR/build
 
 rm -rf $HOME/.cache
 rm -rf $HOME/.ccache
 
-ln -s $USER_WS/persistence/$(id -u)/cache  $HOME/.cache
-ln -s $USER_WS/persistence/$(id -u)/ccache  $HOME/.ccache
-ln -s $USER_WS/persistence/$(id -u)/install $USER_WS/install
-ln -s $USER_WS/persistence/$(id -u)/build   $USER_WS/build
+ln -s $PERSISTENCE_DIR/cache  $HOME/.cache
+ln -s $PERSISTENCE_DIR/ccache  $HOME/.ccache
+ln -s $PERSISTENCE_DIR/install $USER_WS/install
+ln -s $PERSISTENCE_DIR/build   $USER_WS/build
 
 
 # if bash_history is not a symlink or if it does not exist, remove it and create a new symlink
@@ -43,8 +52,8 @@ if [ ! -h "$HOME/.bash_history" ]; then
     ln -s $USER_WS/persistence/$(id -u)/.bash_history $HOME/.bash_history
 fi
 
-if [ ! -f "$USER_WS/persistence/$(id -u)/COLCON_IGNORE" ]; then
-    touch $USER_WS/persistence/$(id -u)/COLCON_IGNORE
+if [ ! -f "$PERSISTENCE_DIR/COLCON_IGNORE" ]; then
+    touch $PERSISTENCE_DIR/COLCON_IGNORE
 fi
 
 . /opt/ros/$ROS_DISTRO/setup.bash
