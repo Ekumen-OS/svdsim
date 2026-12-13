@@ -147,6 +147,12 @@ and between both speeds the two formulations are blended with a raised-cosine we
 The drift model requires the tire parameters to be calibrated; with default coefficients it can
 oscillate in the low-speed transition region.
 
+The model handles reverse motion. The speed thresholds above use the speed magnitude, and the
+acceleration command is applied as a drive torque when it points along the direction of travel (or
+the vehicle is at rest) and as a braking torque when it opposes it. A braking torque can lock a
+wheel but never spins it against the direction of travel, so the drift model honours
+`vehicle_dynamics.velocity_min` and reports reverse motion through the virtual rear-wheel encoder.
+
 ## Tuning guidance
 
 - `steering_hysteresis_gap` is the parameter that most strongly affects path tracking in simulation.

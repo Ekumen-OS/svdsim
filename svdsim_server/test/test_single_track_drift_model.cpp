@@ -185,6 +185,105 @@ TEST_F(SingleTrackDriftModelTest, UsesDynamicFormulationAtHighSpeed) {
       model_->dynamic_function(state, input, kDt), model_->dynamic_function_std(state, input, kDt), 1e-12);
 }
 
+// A drive command that points backwards must spin the wheels backwards instead of being clamped
+// at zero wheel speed.
+TEST_F(SingleTrackDriftModelTest, AppliesDriveTorqueInTheDirectionOfMotion) {
+  using Helper = SingleTrackDriftModelTestHelper;
+  constexpr double kReverseWheelSpeed = -1.0 / kEffectiveWheelRadius;
+
+  Helper::State state = Helper::State::Zero();
+  state(Helper::kVelocity) = -1.0;
+  state(Helper::kFrontWheelW) = kReverseWheelSpeed;
+  state(Helper::kRearWheelW) = kReverseWheelSpeed;
+
+  ControlInput input = ControlInput::Zero();
+  input(1) = -2.0;  // accelerate backwards
+
+  const auto derivative = model_->dynamic_function_std(state, input, kDt);
+
+  EXPECT_LT(derivative(Helper::kFrontWheelW), 0.0);
+  EXPECT_LT(derivative(Helper::kRearWheelW), 0.0);
+}
+
+// A braking command must oppose the wheel rotation and lock the wheel at most; it must never spin
+// the wheel against the direction of travel.
+TEST_F(SingleTrackDriftModelTest, BrakesWithoutSpinningWheelsBackwards) {
+  using Helper = SingleTrackDriftModelTestHelper;
+
+  Helper::State state = Helper::State::Zero();
+  state(Helper::kVelocity) = 1.0;
+  // Wheels rolling 5 % slower than the ground, so the tires produce a braking force
+  state(Helper::kFrontWheelW) = 0.95 / kEffectiveWheelRadius;
+  state(Helper::kRearWheelW) = 0.95 / kEffectiveWheelRadius;
+
+  ControlInput input = ControlInput::Zero();
+  input(1) = -9.0;  // brake
+
+  const auto derivative = model_->dynamic_function_std(state, input, kDt);
+
+  EXPECT_LT(derivative(Helper::kVelocity), 0.0);
+  EXPECT_LE(derivative(Helper::kRearWheelW), 0.0);
+  EXPECT_GE(derivative(Helper::kRearWheelW), -state(Helper::kRearWheelW) / kDt);
+  EXPECT_GE(derivative(Helper::kFrontWheelW), -state(Helper::kFrontWheelW) / kDt);
+}
+
+// In reverse the tire model must see the actual contact patch velocities. Clamping them at zero
+// made every lateral slip look like a 90 degree slip angle and saturated the lateral force.
+TEST_F(SingleTrackDriftModelTest, DoesNotSaturateLateralForceInReverse) {
+  using Helper = SingleTrackDriftModelTestHelper;
+  constexpr double kReverseWheelSpeed = -1.0 / kEffectiveWheelRadius;
+  const ControlInput input = ControlInput::Zero();
+
+  const auto slip_rate = [&](double slip_angle) {
+    Helper::State state = Helper::State::Zero();
+    state(Helper::kVelocity) = -1.0;
+    state(Helper::kSlipAngle) = slip_angle;
+    state(Helper::kFrontWheelW) = kReverseWheelSpeed;
+    state(Helper::kRearWheelW) = kReverseWheelSpeed;
+    return model_->dynamic_function_std(state, input, kDt)(Helper::kSlipAngle);
+  };
+
+  // In the linear tire regime the slip-angle rate is proportional to the slip angle.
+  const auto small_slip_rate = slip_rate(0.01);
+  const auto large_slip_rate = slip_rate(0.02);
+  ASSERT_LT(small_slip_rate, 0.0);
+  EXPECT_NEAR(large_slip_rate / small_slip_rate, 2.0, 0.2);
+}
+
+// Reverse motion must not stop at the kinematic/dynamic transition speed, and the virtual encoder
+// must report it.
+TEST_F(SingleTrackDriftModelTest, IntegratesReverseMotion) {
+  constexpr double kRateDt = 0.001;  // 1 kHz
+  constexpr int kSteps = 1000;       // 1 s
+
+  model_->reset(Sophus::SE2d());
+  ControlInput input = ControlInput::Zero();
+  input(1) = -2.0;
+  for (int i = 0; i < kSteps; ++i) {
+    model_->integrate(input, kRateDt);
+  }
+
+  EXPECT_LT(model_->velocity().x(), -1.5);
+  EXPECT_LT(model_->virtual_encoder_velocity(), -1.5);
+  EXPECT_NEAR(model_->velocity().y(), 0.0, 1e-6);
+}
+
+// Forward motion must keep working after the reverse handling changes.
+TEST_F(SingleTrackDriftModelTest, IntegratesForwardMotion) {
+  constexpr double kRateDt = 0.001;  // 1 kHz
+  constexpr int kSteps = 1000;       // 1 s
+
+  model_->reset(Sophus::SE2d());
+  ControlInput input = ControlInput::Zero();
+  input(1) = 2.0;
+  for (int i = 0; i < kSteps; ++i) {
+    model_->integrate(input, kRateDt);
+  }
+
+  EXPECT_GT(model_->velocity().x(), 1.5);
+  EXPECT_GT(model_->virtual_encoder_velocity(), 1.5);
+}
+
 }  // namespace
 }  // namespace svdsim_server
 

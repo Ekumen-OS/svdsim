@@ -59,6 +59,10 @@ $F_y \leftarrow -\operatorname{sgn}(v_y)\,F_y$. When the normalisation denominat
 $\max(|v_x|, |v_w|)$ is below $10^{-6}$ the model returns $F_x = 0$ and
 $F_y = -\operatorname{sgn}(v_y)\,F_z D_{n,lat}$, i.e. the static-friction limit.
 
+Because the slip quantities are computed from magnitudes, the model is symmetric in the direction
+of travel: negative contact-patch velocities and wheel rates (reverse motion) produce the same
+force magnitudes, with the direction restored by the final sign terms.
+
 ## Modified Nicolas-Comstock combined slip
 
 When combined slip is enabled, the MNC model couples both force directions through a shared
